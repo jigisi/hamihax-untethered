@@ -22,7 +22,12 @@ M.RO_TITLE_STR  = str_char(0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04)
 M.HEN_TITLE_STR = str_char(0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04)
 
 M.SD_MANIFEST = {
-    bootstrap = {path = "/kaihen/bin/bootstrap.bin", size = 27948, optional = false},
+    bootstrap = {
+        path = "/kaihen/bootstrap.bin",
+        paths = {"/kaihen/bootstrap.bin", "/kaihen/bin/bootstrap.bin"},
+        size = 27948,
+        optional = false,
+    },
     ro        = {path = "/kaihen/bin/ro/main",       size = 29198, optional = false},
     hen       = {path = "/kaihen/bin/hen/main",      size = 78763, optional = false},
     game      = {path = "/kaihen/bin/game/main",     size = 71761, optional = false},
@@ -268,8 +273,18 @@ function M.run_kaihen(rt, fs, log_fn)
         local function find_missing()
             local miss = {}
             for name, item in pairs(M.SD_MANIFEST) do
-                local e = fs.ipc_get_entry_type(sdh, item.path, 0x301)
-                if e.transport ~= 0 or e.result ~= 0 then
+                local paths = item.paths or {item.path}
+                local found = false
+                item.path = paths[1]
+                for _, path in ipairs(paths) do
+                    local e = fs.ipc_get_entry_type(sdh, path, 0x301)
+                    if e.transport == 0 and e.result == 0 then
+                        item.path = path
+                        found = true
+                        break
+                    end
+                end
+                if not found then
                     miss[#miss + 1] = name
                 end
             end
@@ -353,7 +368,8 @@ function M.run_kaihen(rt, fs, log_fn)
         local req_missing = {}
         for _, mname in ipairs(missing) do
             if not M.SD_MANIFEST[mname].optional then
-                req_missing[#req_missing + 1] = M.SD_MANIFEST[mname].path
+                local item = M.SD_MANIFEST[mname]
+                req_missing[#req_missing + 1] = tbl_concat(item.paths or {item.path}, " or ")
             end
         end
         if #req_missing > 0 then
